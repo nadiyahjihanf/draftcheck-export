@@ -1,0 +1,10 @@
+DEPLOY KE RENDER
+1. Ekstrak ZIP, jangan upload ZIP ke GitHub sebagai satu file.
+2. Buat repository PRIVATE baru di github.com.
+3. Upload index.html, server.py, requirements.txt, render.yaml ke root repository.
+4. Buka dashboard.render.com -> New -> Web Service.
+5. Hubungkan akun GitHub dan pilih repository tadi.
+6. Pilih runtime Python, Build Command: pip install -r requirements.txt, Start Command: python server.py.
+7. Pilih plan Free jika tersedia dan klik Deploy Web Service.
+8. Setelah status Live, buka URL HTTPS *.onrender.com yang diberikan Render.
+PERHATIAN: Versi ini masih prototipe tanpa autentikasi, antivirus unggahan, dan kontrol abuse. Jangan gunakan dokumen ekspor rahasia/riil di situs publik sebelum pengamanan ditambahkan. Jangan upload dokumen ekspor ke GitHub.
