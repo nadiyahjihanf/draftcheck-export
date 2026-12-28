@@ -18,7 +18,7 @@ function plTotal(refs){for(const doc of refs.pdfTexts){if(!/\bPL\b|PACKING\s*LIS
  return null;
 }
 function apply(pdf,refs){const shipment=(pdf.text.match(/\bECIS\d{5}\b/i)||[])[0]?.toUpperCase();if(!shipment)return;
- const barang=labeled(pdf,/\b(?:33\.?\s*)?Nilai\s*Barang\b/i),fob=labeled(pdf,/\b(?:34\.?\s*)?FOB\b/i);
+ const barang=labeled(pdf,/\b33\s*\.?\s*Nilai\s*Barang\b/i),fob=labeled(pdf,/\b34\s*\.?\s*FOB\b/i);
  const pallet=palletDraft(pdf);const rows=[...refs.brf.values()].filter(r=>r.shipment===shipment);const brfValid=rows.length>0&&rows.every(r=>r.pallet!==''&&r.pallet!==null&&Number.isFinite(Number(r.pallet)));
  const brf=brfValid?{value:String(rows.reduce((s,r)=>s+Number(r.pallet),0)),source:'BRF '+shipment+' (total pallet per ECIS)'}:null;
  const pl=plTotal(refs);const reference=brf||pl;
@@ -30,13 +30,22 @@ function apply(pdf,refs){const shipment=(pdf.text.match(/\bECIS\d{5}\b/i)||[])[0
  else if(/^Jumlah pallet$/i.test(f.field)||/^Header\s*·.*(?:JUMLAH PETI|JENIS,\s*JUMLAH)/i.test(f.field)){update(f,pallet,reference,reference?.source||'BRF per ECIS / PL total packages tidak tersedia',pallet?.loc,'Pallet dibandingkan dengan total pallet BRF untuk ECIS yang sama; jika tidak ada, total packages PL');seen.pallet=true}
  }
  function extra(field,value,ref,source,note){findings.push({field,draft:value?.value??'Tidak ditemukan',ref:ref?.value??'Tidak tersedia',source,status:value&&ref?(same(value.value,ref.value)?'green':'red'):'yellow',loc:value?.loc||null,note})}
- if(!seen.barang)extra('Header · Nilai Barang',barang,fob,'Draft BC 3.3: FOB','Nilai Barang = FOB');
- if(!seen.fob)extra('Header · FOB',fob,barang,'Draft BC 3.3: Nilai Barang','FOB = Nilai Barang');
+ if(!seen.barang && barang)extra('Header · Nilai Barang',barang,fob,'Draft BC 3.3: FOB','Nilai Barang = FOB');
+ if(!seen.fob && fob)extra('Header · FOB',fob,barang,'Draft BC 3.3: Nilai Barang','FOB = Nilai Barang');
  if(!seen.pallet)extra('Jumlah pallet',pallet,reference,reference?.source||'BRF / PL belum terbaca','Per ECIS, bukan total seluruh BRF');
 }
 reconcile=function(pdf,refs){
     const result=base(pdf,refs);
     apply(pdf,refs);
+ // Jangan menandai judul tabel barang; jangan menyentuh 46/47 atau data SKU.
+ findings = findings.filter(f => {
+   if (!f.loc || !/^Header\s*·/.test(f.field)) return true;
+   const pg = pdf.pages.find(p => p.n === f.loc.n);
+   const anchor = pg?.items.find(it => Math.abs(it.y - f.loc.y) < 2 && Math.abs(it.x + it.width + 5 - f.loc.x) < 3);
+   if (!anchor) return true;
+   return !/^(?:-\s*)?(?:FOB|Keterangan|Kode Barang|Persyaratan|Fasilitas|BK|PPh|Nilai barang|Berat bersih \(kg\)|Volume \(m3\))$/i.test(anchor.str.trim());
+ });
+
     // Hapus pemeriksaan header gabungan Berat Bersih dan FOB
     for(let i=findings.length-1;i>=0;i--){
         const label=String(findings[i].field||'');
@@ -48,43 +57,6 @@ reconcile=function(pdf,refs){
             findings.splice(i,1);
         }
     }
-    // Remove ONLY header findings whose marker is placed on the 48-53 column-title row.
-    // This does not remove 46/47, or SKU-level findings below the headings.
-    const titleRows = new Map();
-    for (const pg of pdf.pages) {
-        const ys = pg.items.filter(it =>
-            /(?:^|\s)(?:49|50|51|52|53)\s*\./.test(it.str) ||
-            /Pos\s*Tarif\s*\/\s*HS/i.test(it.str) ||
-            /HE\s*Barang/i.test(it.str)
-        ).map(it => it.y);
-        if (ys.length) titleRows.set(pg.n, ys);
-    }
-    findings = findings.filter(f => {
-        if (!/^Header\s*·/i.test(String(f.field || ''))) return true;
-        const label = String(f.field).replace(/^Header\s*·\s*/, '');
-        if (/(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(label) ||
-            /Pos\s*Tarif|HE\s*Barang|Nilai\s*barang\s*-\s*FOB/i.test(label) ||
-            (/Berat\s*bersih/i.test(label) && /FOB/i.test(label))) return false;
-        if (!f.loc) return true;
-        const ys = titleRows.get(f.loc.n) || [];
-        return !ys.some(y => Math.abs(f.loc.y - y) <= 8);
-    });
-    // Judul kolom 48–53 tidak dianggap salah
-for (const f of findings) {
-    const label = String(f.field || '');
-
-    if (
-        /^Header\s*·/i.test(label) &&
-        (
-            /(?:48|49|50|51|52|53)\s*\./.test(label) ||
-            /Berat\s*bersih.*FOB/i.test(label) ||
-            /Nilai\s*barang\s*-\s*FOB/i.test(label)
-        )
-    ) {
-        f.status = 'yellow';
-        f.note = 'Judul kolom, tidak perlu diperiksa';
-    }
-}
     return result;
 };
 })();
