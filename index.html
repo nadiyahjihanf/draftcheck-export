@@ -84,4 +84,9 @@ $('run').addEventListener('click',async()=>{let draft=$('draft').files[0],files=
 $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.PDFLib)throw Error('pdf-lib tidak termuat');$('saveStatus').textContent='Membuat PDF...';let pdf=await PDFLib.PDFDocument.load(current.bytes),pages=pdf.getPages(),font=await pdf.embedFont(PDFLib.StandardFonts.Helvetica);for(let f of findings.filter(f=>f.loc)){let page=pages[f.loc.n-1],color=rgb(f.status),x=Math.max(9,Math.min(page.getWidth()-9,f.loc.x)),y=Math.max(9,Math.min(page.getHeight()-9,f.loc.y));page.drawCircle({x,y,size:5,color:PDFLib.rgb(1,1,1),borderColor:color,borderWidth:1.4});let glyph=f.status==='green'?'V':f.status==='red'?'X':'?';page.drawText(glyph,{x:x-2.5,y:y-2.5,size:7,font,color})}let unresolved=findings.filter(f=>!f.loc);if(unresolved.length){let p=pdf.addPage([595,842]);p.drawText('CATATAN PEMERIKSAAN - DATA TANPA POSISI PADA DRAFT',{x:30,y:800,size:11,font});let y=777;for(let f of unresolved){if(y<40){p=pdf.addPage([595,842]);y=800}let txt=(f.field+' : '+f.status.toUpperCase()+' ('+f.note+')').replace(/[^\x20-\x7E]/g,'').slice(0,110);p.drawText(txt,{x:30,y,size:8,font,color:rgb(f.status)});y-=15}}let data=await pdf.save(),url=URL.createObjectURL(new Blob([data],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download='DRAFT_PEB_HASIL_PEMERIKSAAN.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),2500);$('saveStatus').textContent='PDF berhasil dibuat'}catch(e){$('saveStatus').textContent='Gagal: '+e.message}});
 
 
-<script src="patch_bc33.js"></script></body></html>
+</script>
+
+<script src="patch_bc33.js"></script>
+
+</body>
+</html>
