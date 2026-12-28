@@ -20,52 +20,127 @@ function line(pg,y,xmin,xmax){return itemsNear(pg,y,xmin,xmax).map(it=>it.str).j
 function extractRows(pdf){let out=[];for(let pg of pdf.pages){let skus=pg.items.filter(it=>/(?:^|\D)\d{8}(?:\D|$)/.test(it.str)&&it.x>180&&it.x<360).sort((a,b)=>b.y-a.y);for(let a of skus){let y=a.y,hs=line(pg,y,35,205).match(/\b\d{8,10}\b/)?.[0]||'',qty=line(pg,y,400,510).match(/[\d,.]+/)?.[0]||'',nw=line(pg,y-9.3,400,510).match(/[\d,.]+/)?.[0]||'',cbm=line(pg,y-18.5,400,510).match(/[\d,.]+/)?.[0]||'',amount=line(pg,y,510,700).match(/[\d,.]+/)?.[0]||'';let next=skus.find(b=>b.y<y);let desc=pg.items.filter(it=>it.x>35&&it.x<235&&it.y<y-4&&it.y>(next?next.y+4:y-40)).sort((a,b)=>b.y-a.y||a.x-b.x).map(it=>it.str).join(' ').replace(/\(Merk.*$/i,'').replace(/-\s*INDONESIA.*/i,'').trim();out.push({sku:(a.str.match(/\d{8}/)||[])[0],pg,y,hs,qty,nw,cbm,amount,desc,anchor:a})}}return out}
 function nearValue(pg,y,x1,x2,dy=0){return itemsNear(pg,y+dy,x1,x2)[0]||null}
 function scanHeader(pdf,refs,shipment){let p=pdf.pages[0];if(!p)return;let rows=[...refs.brf.values()].filter(x=>x.shipment===shipment);if(rows.length){let sum=k=>rows.reduce((a,b)=>a+(Number(b[k])||0),0);let checks=[['Total NW',sum('nw'),/\b7,175\.1800\b/],['Total GW',sum('gw'),/\b8,212\.7800\b/],['Total nilai',sum('amount'),/481,362,000\.00/],['Jumlah pallet',sum('pallet'),/44\s*PALLET/i]];for(let [label,ref,regex] of checks){let found=pdf.text.match(regex)?.[0]||'';let loc=p.items.find(it=>found&&clean(it.str)===clean(found));add(label,found,ref,'BRF '+shipment,fieldLocation(p,loc),'number')}}let combined=refs.pdfTexts.map(x=>x.text).join(' ');let invoice=pdf.text.match(/ECIS\d{5}/)?.[0];if(invoice)add('Invoice / Consignment ID',invoice,combined.includes(invoice)?invoice:null,'PL / Invoice',null)}
-function scanAllHeaderFields(pdf,refs,shipment){
- const labels=[/PENERIMA/i,/PEMBELI/i,/NAMA/i,/ALAMAT/i,/NEGARA/i,/BANK DEVISA/i,/JENIS VALUTA/i,/NILAI TUKAR/i,/NILAI BARANG/i,/FOB/i,/NILAI MAKLOON/i,/CARA ANGKUT/i,/SARANA/i,/NO\. PENGANGKUT/i,/PERKIRAAN TANGGAL/i,/PELABUHAN/i,/JUMLAH PETI/i,/JENIS, JUMLAH/i,/BERAT KOTOR/i,/BERAT BERSIH/i,/NOMOR INVOICE/i,/NOMOR PENGAJUAN/i];
- const allBrf=[...refs.brf.values()].filter(x=>x.shipment===shipment);
- const total=k=>allBrf.reduce((n,r)=>n+(Number(r[k])||0),0);
- const checks=[{re:/BERAT KOTOR/i,ref:total('gw'),type:'number',source:'BRF total GW'},{re:/BERAT BERSIH/i,ref:total('nw'),type:'number',source:'BRF total NW'},{re:/NILAI BARANG/i,ref:total('amount'),type:'number',source:'BRF total amount'},{re:/JUMLAH PETI/i,ref:total('pallet'),type:'number',source:'BRF total pallet'}];
- for(const pg of pdf.pages.slice(0,3))for(const it of pg.items){
+function scanAllHeaderFields(pdf, refs, shipment) {
+    const labels = [
+        /PENERIMA/i,
+        /PEMBELI/i,
+        /NAMA/i,
+        /ALAMAT/i,
+        /NEGARA/i,
+        /BANK DEVISA/i,
+        /JENIS VALUTA/i,
+        /NILAI TUKAR/i,
+        /NILAI BARANG/i,
+        /FOB/i,
+        /NILAI MAKLOON/i,
+        /CARA ANGKUT/i,
+        /SARANA/i,
+        /NO\. PENGANGKUT/i,
+        /PERKIRAAN TANGGAL/i,
+        /PELABUHAN/i,
+        /JUMLAH PETI/i,
+        /JENIS, JUMLAH/i,
+        /BERAT KOTOR/i,
+        /BERAT BERSIH/i,
+        /NOMOR INVOICE/i,
+        /NOMOR PENGAJUAN/i
+    ];
 
-    if(!labels.some(r=>r.test(it.str)))continue;
+    const allBrf = [...refs.brf.values()]
+        .filter(x => x.shipment === shipment);
 
-    // Abaikan judul kolom tabel barang
-    const rawLabel = it.str.trim();
+    const total = key => allBrf.reduce(
+        (sum, row) => sum + (Number(row[key]) || 0),
+        0
+    );
 
-    if (
-        /Berat\s*bersih\s*\(kg\)/i.test(rawLabel) &&
-        /FOB/i.test(rawLabel)
-    ) {
-        continue;
+    const checks = [
+        {
+            re: /BERAT KOTOR/i,
+            ref: total('gw'),
+            type: 'number',
+            source: 'BRF total GW'
+        },
+        {
+            re: /BERAT BERSIH/i,
+            ref: total('nw'),
+            type: 'number',
+            source: 'BRF total NW'
+        },
+        {
+            re: /NILAI BARANG/i,
+            ref: total('amount'),
+            type: 'number',
+            source: 'BRF total amount'
+        },
+        {
+            re: /JUMLAH PETI/i,
+            ref: total('pallet'),
+            type: 'number',
+            source: 'BRF total pallet'
+        }
+    ];
+
+    for (const pg of pdf.pages.slice(0, 3)) {
+        for (const it of pg.items) {
+            const rawLabel = it.str.trim();
+
+            // Jangan periksa judul kolom barang 48-53.
+            // Gunakan nomor kolom dan teks judul agar tidak
+            // mengecualikan data barang yang sebenarnya.
+            const judulKolom =
+                /(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(rawLabel) ||
+                /Pos\s*Tarif\s*\/\s*HS/i.test(rawLabel) ||
+                /HE\s*Barang/i.test(rawLabel) ||
+                /Jumlah\s*(?:&|dan)\s*jenis\s*satuan/i.test(rawLabel) ||
+                /Berat\s*bersih\s*\(kg\)[\s\S]*FOB/i.test(rawLabel) ||
+                /Nilai\s*barang\s*-\s*FOB/i.test(rawLabel);
+
+            if (judulKolom) {
+                continue;
+            }
+
+            if (!labels.some(re => re.test(rawLabel))) {
+                continue;
+            }
+
+            const same = pg.items
+                .filter(x =>
+                    Math.abs(x.y - it.y) < 3 &&
+                    x.x > it.x + it.width + 3
+                )
+                .sort((a, b) => a.x - b.x);
+
+            const val = same.find(x =>
+                x.str.trim() &&
+                !/^[:\-]$/.test(x.str.trim())
+            );
+
+            if (!val) {
+                continue;
+            }
+
+            const label = rawLabel.slice(0, 65);
+            const check = checks.find(c => c.re.test(label));
+
+            const ref = check && allBrf.length
+                ? check.ref
+                : null;
+
+            const source = check && allBrf.length
+                ? check.source
+                : 'Referensi belum ditemukan';
+
+            add(
+                'Header · ' + label,
+                val.str.trim(),
+                ref,
+                source,
+                fieldLocation(pg, val),
+                check?.type || 'text'
+            );
+        }
     }
-
-    const same=pg.items.filter(
-        x=>Math.abs(x.y-it.y)<3&&x.x>it.x+it.width+3
-    ).sort((a,b)=>a.x-b.x);
-
-    const val=same.find(
-        x=>x.str.trim()&&!/^[:\-]$/.test(x.str.trim())
-    );
-
-    if(!val)continue;
-
-    const label=it.str.trim().slice(0,65),
-          check=checks.find(c=>c.re.test(label));
-
-    let ref=check&&allBrf.length?check.ref:null;
-    let value=val.str.trim();
-
-    add(
-        'Header · '+label,
-        value,
-        ref,
-        check&&allBrf.length
-            ?check.source
-            :'Referensi belum ditemukan',
-        fieldLocation(pg,val),
-        check?.type||'text'
-    );
-}
 }
 function reconcile(pdf,refs){findings=[];let shipment=pdf.text.match(/ECIS\d{5}/)?.[0]||[...refs.brf.keys()][0]?.split('|')[0]||'';let rows=extractRows(pdf);let seen=new Set();for(let row of rows){let b=refs.brf.get(shipment+'|'+row.sku),source=b?`${b.filename} · row ${b.row}`:'BRF tidak ditemukan';seen.add(row.sku);add(row.sku+' · Article',row.sku,b?.sku,source,fieldLocation(row.pg,row.anchor));const fields=[['HS Code','hs','hs',35,210,0,'text'],['Quantity','qty','qty',400,510,0,'number'],['Net Weight','nw','nw',400,510,-9.3,'number'],['Gross CBM','cbm','cbm',400,510,-18.5,'number'],['Nilai barang','amount','amount',510,700,0,'number']];for(let [label,dkey,bkey,x1,x2,dy,type] of fields){let val=row[dkey],anchor=nearValue(row.pg,row.y,x1,x2,dy);add(row.sku+' · '+label,val,b?.[bkey],source,fieldLocation(row.pg,anchor),type)}let normDesc=clean(row.desc),refDesc=clean(b?.description);let descriptionOK=!!refDesc&&!!normDesc&&(normDesc.includes(refDesc)||refDesc.includes(normDesc));let descItem=nearValue(row.pg,row.y,35,220,-9.3);findings.push({field:row.sku+' · Deskripsi',draft:row.desc||'Tidak terbaca',ref:b?.description||'Tidak tersedia',source,status:!b||!row.desc?'yellow':descriptionOK?'green':'yellow',loc:fieldLocation(row.pg,descItem),note:descriptionOK?'':'Perbedaan penulisan perlu diperiksa manual'});if(b?.gw)add(row.sku+' · Gross Weight', '',b.gw,source,null,'number','BRF dan PL memiliki GW, tetapi Draft PEB tidak mencantumkannya per artikel')}for(let b of refs.brf.values())if(b.shipment===shipment&&!seen.has(b.sku))add(b.sku+' · Tidak ditemukan di Draft PEB','',b.sku,`${b.filename} row ${b.row}`);scanHeader(pdf,refs,shipment);scanAllHeaderFields(pdf,refs,shipment);for(let w of refs.warnings)add('Peringatan dokumen pendukung',w,null,'Pembacaan file');if(!rows.length){add('Tabel barang Draft PEB','Tidak berhasil dipetakan',null,'Periksa manual');for(let pg of pdf.pages){let cells=pg.items.filter(it=>/\d{8}/.test(it.str)&&it.x>180&&it.x<360);for(let it of cells){findings.push({field:'Article '+it.str,draft:it.str,ref:'Belum dipetakan',source:'Periksa manual',status:'yellow',loc:fieldLocation(pg,it),note:'Baris belum dapat dibandingkan'})}}}return {shipment,rows}}
 // BC 3.0 SKU-level reconciler. Conservative: never match an unscoped number.
@@ -116,8 +191,10 @@ $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.P
 
 </script>
 
+<!-- Pemeriksaan tambahan BC 3.3 -->
 <script src="patch_bc33.js"></script>
 
+<!-- Pengaturan posisi tombol -->
 <script>
 (function () {
     'use strict';
@@ -126,7 +203,6 @@ $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.P
     const tombolDownload = document.getElementById('save');
     const statusDownload = document.getElementById('saveStatus');
 
-    // Buat tempat kedua tombol di bagian atas
     const tempatTombol = document.createElement('div');
 
     tempatTombol.style.display = 'flex';
@@ -135,14 +211,12 @@ $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.P
     tempatTombol.style.alignItems = 'center';
     tempatTombol.style.margin = '16px 0';
 
-    // Pindahkan tombol asli, bukan membuat tombol baru
     tombolPeriksa.parentElement.replaceWith(tempatTombol);
 
     tempatTombol.appendChild(tombolPeriksa);
     tempatTombol.appendChild(tombolDownload);
     tempatTombol.appendChild(statusDownload);
 
-    // Download hanya aktif setelah pemeriksaan selesai
     tombolDownload.disabled = true;
 
     tombolPeriksa.addEventListener('click', function () {
@@ -171,12 +245,8 @@ $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.P
             }
         );
     });
-
 })();
 </script>
-
-</body>
-</html>
 
 </body>
 </html>
