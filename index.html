@@ -88,5 +88,65 @@ $('save').addEventListener('click',async()=>{if(!current)return;try{if(!window.P
 
 <script src="patch_bc33.js"></script>
 
+<script>
+(function () {
+    'use strict';
+
+    const tombolPeriksa = document.getElementById('run');
+    const tombolDownload = document.getElementById('save');
+    const statusDownload = document.getElementById('saveStatus');
+
+    // Buat tempat kedua tombol di bagian atas
+    const tempatTombol = document.createElement('div');
+
+    tempatTombol.style.display = 'flex';
+    tempatTombol.style.gap = '12px';
+    tempatTombol.style.flexWrap = 'wrap';
+    tempatTombol.style.alignItems = 'center';
+    tempatTombol.style.margin = '16px 0';
+
+    // Pindahkan tombol asli, bukan membuat tombol baru
+    tombolPeriksa.parentElement.replaceWith(tempatTombol);
+
+    tempatTombol.appendChild(tombolPeriksa);
+    tempatTombol.appendChild(tombolDownload);
+    tempatTombol.appendChild(statusDownload);
+
+    // Download hanya aktif setelah pemeriksaan selesai
+    tombolDownload.disabled = true;
+
+    tombolPeriksa.addEventListener('click', function () {
+        tombolDownload.disabled = true;
+        statusDownload.textContent = '';
+
+        const cekSelesai = new MutationObserver(function () {
+            const status = document.getElementById('status').textContent;
+
+            if (status.startsWith('Selesai:')) {
+                tombolDownload.disabled = false;
+                cekSelesai.disconnect();
+            }
+
+            if (status.startsWith('Gagal:')) {
+                cekSelesai.disconnect();
+            }
+        });
+
+        cekSelesai.observe(
+            document.getElementById('status'),
+            {
+                childList: true,
+                characterData: true,
+                subtree: true
+            }
+        );
+    });
+
+})();
+</script>
+
+</body>
+</html>
+
 </body>
 </html>
