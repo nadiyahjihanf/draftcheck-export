@@ -34,70 +34,41 @@ function apply(pdf,refs){const shipment=(pdf.text.match(/\bECIS\d{5}\b/i)||[])[0
  if(!seen.fob)extra('Header · FOB',fob,barang,'Draft BC 3.3: Nilai Barang','FOB = Nilai Barang');
  if(!seen.pallet)extra('Jumlah pallet',pallet,reference,reference?.source||'BRF / PL belum terbaca','Per ECIS, bukan total seluruh BRF');
 }
-// Exclude column headings 48-53 without suppressing actual goods rows.
-function isColumnHeading(f) {
-    if (!/^Header\s*·/i.test(String(f.field || ''))) return false;
-    const label = String(f.field).replace(/^Header\s*·\s*/i, '').trim();
-    return /(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(label) ||
-        /Pos\s*Tarif\s*\/\s*HS/i.test(label) ||
-        /HE\s*Barang/i.test(label) ||
-        /Jumlah\s*(?:&|dan)\s*jenis\s*satuan/i.test(label) ||
-        (/Berat\s*bersih/i.test(label) && /FOB/i.test(label)) ||
-        /Nilai\s*barang\s*-\s*FOB/i.test(label) ||
-        /^Keterangan\b/i.test(label);
-}
-
-function weightAt(pdf, code) {
-    const labelRe = new RegExp('(?:^|\\s)' + code + '\\s*\\.?\\s*Berat\\s*(?:Kotor|Bersih)', 'i');
-    for (const pg of pdf.pages.slice(0, 3)) {
-        for (const item of pg.items) {
-            if (!labelRe.test(item.str)) continue;
-            const own = item.str.match(/:\s*(-?\d[\d.,]*)/);
-            if (own) return { value: own[1], loc: fieldLocation(pg, item) };
-            const sameLine = pg.items.filter(x =>
-                Math.abs(x.y - item.y) < 3 && x.x > item.x + item.width
-            ).sort((a, b) => a.x - b.x);
-            const val = sameLine.find(x => /^\s*:?\s*-?\d[\d.,]*\s*$/.test(x.str));
-            if (val) return { value: val.str.match(/-?\d[\d.,]*/)[0], loc: fieldLocation(pg, val) };
+reconcile=function(pdf,refs){
+    const result=base(pdf,refs);
+    apply(pdf,refs);
+    // Hapus pemeriksaan header gabungan Berat Bersih dan FOB
+    for(let i=findings.length-1;i>=0;i--){
+        const label=String(findings[i].field||'');
+        if(
+            /^Header\s*·/i.test(label) &&
+            /Berat\s+Bersih/i.test(label) &&
+            /FOB/i.test(label)
+        ){
+            findings.splice(i,1);
         }
     }
-    return null;
-}
-
-function updateWeight(pdf, refs, shipment, code, key, label) {
-    const matched = [...refs.brf.values()].filter(r => r.shipment === shipment);
-    const valid = matched.length > 0 && matched.every(r =>
-        r[key] !== '' && r[key] != null && Number.isFinite(Number(r[key]))
-    );
-    const value = weightAt(pdf, code);
-    const ref = valid ? String(matched.reduce((sum, r) => sum + Number(r[key]), 0)) : null;
-    // Remove duplicate or incorrectly mapped 46/47 header findings, not SKU checks.
-    for (let i = findings.length - 1; i >= 0; i--) {
-        if (new RegExp('^Header\\s*·\\s*' + code + '\\s*\\.?\\s*Berat', 'i').test(findings[i].field)) {
-            findings.splice(i, 1);
-        }
+    // Remove ONLY header findings whose marker is placed on the 48-53 column-title row.
+    // This does not remove 46/47, or SKU-level findings below the headings.
+    const titleRows = new Map();
+    for (const pg of pdf.pages) {
+        const ys = pg.items.filter(it =>
+            /(?:^|\s)(?:49|50|51|52|53)\s*\./.test(it.str) ||
+            /Pos\s*Tarif\s*\/\s*HS/i.test(it.str) ||
+            /HE\s*Barang/i.test(it.str)
+        ).map(it => it.y);
+        if (ys.length) titleRows.set(pg.n, ys);
     }
-    findings.push({
-        field: code + '. ' + label,
-        draft: value?.value ?? 'Tidak terbaca',
-        ref: ref ?? 'Tidak tersedia',
-        source: 'BRF ' + shipment + ' (total ' + key.toUpperCase() + ')',
-        status: value && ref !== null ? (same(value.value, ref) ? 'green' : 'red') : 'yellow',
-        loc: value?.loc || null,
-        note: 'Total shipment per ECIS; bukan berat per SKU'
+    findings = findings.filter(f => {
+        if (!/^Header\s*·/i.test(String(f.field || ''))) return true;
+        const label = String(f.field).replace(/^Header\s*·\s*/, '');
+        if (/(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(label) ||
+            /Pos\s*Tarif|HE\s*Barang|Nilai\s*barang\s*-\s*FOB/i.test(label) ||
+            (/Berat\s*bersih/i.test(label) && /FOB/i.test(label))) return false;
+        if (!f.loc) return true;
+        const ys = titleRows.get(f.loc.n) || [];
+        return !ys.some(y => Math.abs(f.loc.y - y) <= 8);
     });
-}
-
-reconcile = function (pdf, refs) {
-    const result = base(pdf, refs);
-    apply(pdf, refs);
-    // The patch is applied only to the BC 3.3 reconciliation path.
-    findings = findings.filter(f => !isColumnHeading(f));
-    const shipment = result.shipment;
-    if (shipment && /^ECIS\d+$/i.test(shipment)) {
-        updateWeight(pdf, refs, shipment, '46', 'gw', 'Berat Kotor');
-        updateWeight(pdf, refs, shipment, '47', 'nw', 'Berat Bersih');
-    }
     return result;
 };
 })();
