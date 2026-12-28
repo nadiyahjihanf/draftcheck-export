@@ -69,6 +69,22 @@ reconcile=function(pdf,refs){
         const ys = titleRows.get(f.loc.n) || [];
         return !ys.some(y => Math.abs(f.loc.y - y) <= 8);
     });
+    // Judul kolom 48–53 tidak dianggap salah
+for (const f of findings) {
+    const label = String(f.field || '');
+
+    if (
+        /^Header\s*·/i.test(label) &&
+        (
+            /(?:48|49|50|51|52|53)\s*\./.test(label) ||
+            /Berat\s*bersih.*FOB/i.test(label) ||
+            /Nilai\s*barang\s*-\s*FOB/i.test(label)
+        )
+    ) {
+        f.status = 'yellow';
+        f.note = 'Judul kolom, tidak perlu diperiksa';
+    }
+}
     return result;
 };
 })();
