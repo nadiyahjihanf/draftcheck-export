@@ -26,16 +26,46 @@ function scanAllHeaderFields(pdf,refs,shipment){
  const total=k=>allBrf.reduce((n,r)=>n+(Number(r[k])||0),0);
  const checks=[{re:/BERAT KOTOR/i,ref:total('gw'),type:'number',source:'BRF total GW'},{re:/BERAT BERSIH/i,ref:total('nw'),type:'number',source:'BRF total NW'},{re:/NILAI BARANG/i,ref:total('amount'),type:'number',source:'BRF total amount'},{re:/JUMLAH PETI/i,ref:total('pallet'),type:'number',source:'BRF total pallet'}];
  for(const pg of pdf.pages.slice(0,3))for(const it of pg.items){
-   if(!labels.some(r=>r.test(it.str)))continue;
-   const same=pg.items.filter(x=>Math.abs(x.y-it.y)<3&&x.x>it.x+it.width+3).sort((a,b)=>a.x-b.x);
-   const val=same.find(x=>x.str.trim()&&!/^[:\-]$/.test(x.str.trim()));
-   if(!val)continue;
-   const label=it.str.trim().slice(0,65),check=checks.find(c=>c.re.test(label));
-   let ref=check&&allBrf.length?check.ref:null;
-   let value=val.str.trim();
-   // Nilai tanpa dokumen acuan tidak boleh otomatis diberi tanda hijau.
-   add('Header · '+label,value,ref,check&&allBrf.length?check.source:'Referensi belum ditemukan',fieldLocation(pg,val),check?.type||'text');
- }
+
+    if(!labels.some(r=>r.test(it.str)))continue;
+
+    // Abaikan judul kolom tabel barang
+    const rawLabel = it.str.trim();
+
+    if (
+        /Berat\s*bersih\s*\(kg\)/i.test(rawLabel) &&
+        /FOB/i.test(rawLabel)
+    ) {
+        continue;
+    }
+
+    const same=pg.items.filter(
+        x=>Math.abs(x.y-it.y)<3&&x.x>it.x+it.width+3
+    ).sort((a,b)=>a.x-b.x);
+
+    const val=same.find(
+        x=>x.str.trim()&&!/^[:\-]$/.test(x.str.trim())
+    );
+
+    if(!val)continue;
+
+    const label=it.str.trim().slice(0,65),
+          check=checks.find(c=>c.re.test(label));
+
+    let ref=check&&allBrf.length?check.ref:null;
+    let value=val.str.trim();
+
+    add(
+        'Header · '+label,
+        value,
+        ref,
+        check&&allBrf.length
+            ?check.source
+            :'Referensi belum ditemukan',
+        fieldLocation(pg,val),
+        check?.type||'text'
+    );
+}
 }
 function reconcile(pdf,refs){findings=[];let shipment=pdf.text.match(/ECIS\d{5}/)?.[0]||[...refs.brf.keys()][0]?.split('|')[0]||'';let rows=extractRows(pdf);let seen=new Set();for(let row of rows){let b=refs.brf.get(shipment+'|'+row.sku),source=b?`${b.filename} · row ${b.row}`:'BRF tidak ditemukan';seen.add(row.sku);add(row.sku+' · Article',row.sku,b?.sku,source,fieldLocation(row.pg,row.anchor));const fields=[['HS Code','hs','hs',35,210,0,'text'],['Quantity','qty','qty',400,510,0,'number'],['Net Weight','nw','nw',400,510,-9.3,'number'],['Gross CBM','cbm','cbm',400,510,-18.5,'number'],['Nilai barang','amount','amount',510,700,0,'number']];for(let [label,dkey,bkey,x1,x2,dy,type] of fields){let val=row[dkey],anchor=nearValue(row.pg,row.y,x1,x2,dy);add(row.sku+' · '+label,val,b?.[bkey],source,fieldLocation(row.pg,anchor),type)}let normDesc=clean(row.desc),refDesc=clean(b?.description);let descriptionOK=!!refDesc&&!!normDesc&&(normDesc.includes(refDesc)||refDesc.includes(normDesc));let descItem=nearValue(row.pg,row.y,35,220,-9.3);findings.push({field:row.sku+' · Deskripsi',draft:row.desc||'Tidak terbaca',ref:b?.description||'Tidak tersedia',source,status:!b||!row.desc?'yellow':descriptionOK?'green':'yellow',loc:fieldLocation(row.pg,descItem),note:descriptionOK?'':'Perbedaan penulisan perlu diperiksa manual'});if(b?.gw)add(row.sku+' · Gross Weight', '',b.gw,source,null,'number','BRF dan PL memiliki GW, tetapi Draft PEB tidak mencantumkannya per artikel')}for(let b of refs.brf.values())if(b.shipment===shipment&&!seen.has(b.sku))add(b.sku+' · Tidak ditemukan di Draft PEB','',b.sku,`${b.filename} row ${b.row}`);scanHeader(pdf,refs,shipment);scanAllHeaderFields(pdf,refs,shipment);for(let w of refs.warnings)add('Peringatan dokumen pendukung',w,null,'Pembacaan file');if(!rows.length){add('Tabel barang Draft PEB','Tidak berhasil dipetakan',null,'Periksa manual');for(let pg of pdf.pages){let cells=pg.items.filter(it=>/\d{8}/.test(it.str)&&it.x>180&&it.x<360);for(let it of cells){findings.push({field:'Article '+it.str,draft:it.str,ref:'Belum dipetakan',source:'Periksa manual',status:'yellow',loc:fieldLocation(pg,it),note:'Baris belum dapat dibandingkan'})}}}return {shipment,rows}}
 // BC 3.0 SKU-level reconciler. Conservative: never match an unscoped number.
