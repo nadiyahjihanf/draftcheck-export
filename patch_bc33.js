@@ -34,5 +34,20 @@ function apply(pdf,refs){const shipment=(pdf.text.match(/\bECIS\d{5}\b/i)||[])[0
  if(!seen.fob)extra('Header · FOB',fob,barang,'Draft BC 3.3: Nilai Barang','FOB = Nilai Barang');
  if(!seen.pallet)extra('Jumlah pallet',pallet,reference,reference?.source||'BRF / PL belum terbaca','Per ECIS, bukan total seluruh BRF');
 }
-reconcile=function(pdf,refs){const result=base(pdf,refs);apply(pdf,refs);return result};
+reconcile=function(pdf,refs){
+    const result=base(pdf,refs);
+    apply(pdf,refs);
+    // Hapus pemeriksaan header gabungan Berat Bersih dan FOB
+    for(let i=findings.length-1;i>=0;i--){
+        const label=String(findings[i].field||'');
+        if(
+            /^Header\s*·/i.test(label) &&
+            /Berat\s+Bersih/i.test(label) &&
+            /FOB/i.test(label)
+        ){
+            findings.splice(i,1);
+        }
+    }
+    return result;
+};
 })();
