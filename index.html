@@ -144,23 +144,25 @@ function scanAllHeaderFields(pdf, refs, shipment) {
 }
 function reconcile(pdf,refs){findings=[];let shipment=pdf.text.match(/ECIS\d{5}/)?.[0]||[...refs.brf.keys()][0]?.split('|')[0]||'';let rows=extractRows(pdf);let seen=new Set();for(let row of rows){let b=refs.brf.get(shipment+'|'+row.sku),source=b?`${b.filename} · row ${b.row}`:'BRF tidak ditemukan';seen.add(row.sku);add(row.sku+' · Article',row.sku,b?.sku,source,fieldLocation(row.pg,row.anchor));const fields=[['HS Code','hs','hs',35,210,0,'text'],['Quantity','qty','qty',400,510,0,'number'],['Net Weight','nw','nw',400,510,-9.3,'number'],['Gross CBM','cbm','cbm',400,510,-18.5,'number'],['Nilai barang','amount','amount',510,700,0,'number']];for(let [label,dkey,bkey,x1,x2,dy,type] of fields){let val=row[dkey],anchor=nearValue(row.pg,row.y,x1,x2,dy);add(row.sku+' · '+label,val,b?.[bkey],source,fieldLocation(row.pg,anchor),type)}let normDesc=clean(row.desc),refDesc=clean(b?.description);let descriptionOK=!!refDesc&&!!normDesc&&(normDesc.includes(refDesc)||refDesc.includes(normDesc));let descItem=nearValue(row.pg,row.y,35,220,-9.3);findings.push({field:row.sku+' · Deskripsi',draft:row.desc||'Tidak terbaca',ref:b?.description||'Tidak tersedia',source,status:!b||!row.desc?'yellow':descriptionOK?'green':'yellow',loc:fieldLocation(row.pg,descItem),note:descriptionOK?'':'Perbedaan penulisan perlu diperiksa manual'});if(b?.gw)add(row.sku+' · Gross Weight', '',b.gw,source,null,'number','BRF dan PL memiliki GW, tetapi Draft PEB tidak mencantumkannya per artikel')}for(let b of refs.brf.values())if(b.shipment===shipment&&!seen.has(b.sku))add(b.sku+' · Tidak ditemukan di Draft PEB','',b.sku,`${b.filename} row ${b.row}`);scanHeader(pdf,refs,shipment);scanAllHeaderFields(pdf,refs,shipment);for(let w of refs.warnings)add('Peringatan dokumen pendukung',w,null,'Pembacaan file');if(!rows.length){add('Tabel barang Draft PEB','Tidak berhasil dipetakan',null,'Periksa manual');for(let pg of pdf.pages){let cells=pg.items.filter(it=>/\d{8}/.test(it.str)&&it.x>180&&it.x<360);for(let it of cells){findings.push({field:'Article '+it.str,draft:it.str,ref:'Belum dipetakan',source:'Periksa manual',status:'yellow',loc:fieldLocation(pg,it),note:'Baris belum dapat dibandingkan'})}}}
                              // Hapus hasil pemeriksaan pada judul tabel barang 48-53
+// Hanya hapus pemeriksaan judul kolom 48-53
 findings = findings.filter(f => {
-    if (!f.loc) return true;
+    const field = String(f.field || '');
 
-    const pg = pdf.pages.find(p => p.n === f.loc.n);
-    if (!pg) return true;
+    if (!field.startsWith('Header ·')) {
+        return true;
+    }
 
-    const judul = pg.items.filter(it =>
-        /(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(it.str) ||
-        /Pos\s*Tarif\s*\/\s*HS/i.test(it.str)
-    );
+    const label = field.replace(/^Header\s*·\s*/, '').trim();
 
-    if (!judul.length) return true;
+    const judulKolom =
+        /(?:^|\s)(?:48|49|50|51|52|53)\s*\./.test(label) ||
+        /Pos\s*Tarif\s*\/\s*HS/i.test(label) ||
+        /HE\s*Barang/i.test(label) ||
+        /Jumlah\s*(?:&|dan)\s*jenis\s*satuan/i.test(label) ||
+        /Berat\s*bersih\s*\(kg\)[\s\S]*FOB/i.test(label) ||
+        /Nilai\s*barang\s*-\s*FOB/i.test(label);
 
-    const batasAtas = Math.max(...judul.map(it => it.y)) + 12;
-    const batasBawah = Math.min(...judul.map(it => it.y)) - 45;
-
-    return !(f.loc.y <= batasAtas && f.loc.y >= batasBawah);
+    return !judulKolom;
 });
           return {shipment,rows}}
 // BC 3.0 SKU-level reconciler. Conservative: never match an unscoped number.
